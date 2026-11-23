@@ -532,8 +532,22 @@ def _sheet_table(sheets, name):
 
 
 def _v_date(s):
+    """Accept yyyy-mm-dd, Excel serial dates (e.g. 46083) and yyyy/mm/dd | yyyy.mm.dd; else ''."""
     s = str(s or "").strip()
-    return s if re.match(r"^\d{4}-\d{2}-\d{2}$", s) else ""
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+        return s
+    try:
+        n = float(s.replace(",", ""))
+        if 20000 <= n <= 80000:  # plausible Excel serial (1954..2119), not a year
+            return (datetime(1899, 12, 30) + timedelta(days=int(n))).date().isoformat()
+    except (ValueError, TypeError):
+        pass
+    for fmt in ("%Y/%m/%d", "%Y.%m.%d"):
+        try:
+            return datetime.strptime(s, fmt).date().isoformat()
+        except (ValueError, TypeError):
+            pass
+    return ""
 
 
 def _v_float(s):
@@ -646,8 +660,11 @@ def project_import(pid):
     for r in rows:
         key = r.get("key", "").strip().lower()
         if key in PROJECT_FIELDS:
+            val = r.get("value", "")
+            if key in ("contract_date", "first_delivery_date", "last_delivery_date"):
+                val = _v_date(val)
             sets.append(f"{key} = ?")
-            vals.append(sanitize(r.get("value", "")))
+            vals.append(sanitize(val))
     if sets:
         conn.execute("UPDATE projects SET " + ",".join(sets) + " WHERE id=?", vals + [pid])
     stats["Master Data"] = len(sets)

@@ -1,6 +1,8 @@
 import json
 import os
+import re
 import sqlite3
+from datetime import datetime as _dt, timedelta as _td
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DELIVERY_DB", os.path.join(BASE_DIR, "delivery.db"))
@@ -310,7 +312,50 @@ def init_db():
     conn.commit()
     migrate(conn)
     sync_standards(conn)
+    normalize_dates(conn)
+    conn.commit()
     conn.close()
+
+
+_EXCEL_EPOCH = _dt(1899, 12, 30)
+
+
+def normalize_date_value(s):
+    """Convert Excel serial dates (e.g. 46083) and unambiguous formats to yyyy-mm-dd.
+
+    Already-ISO values and anything unrecognized are returned unchanged.
+    """
+    s = str(s or "").strip()
+    if not s or re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+        return s
+    try:
+        n = float(s.replace(",", ""))
+        if 20000 <= n <= 80000:  # plausible Excel serial (1954..2119), not a year
+            return (_EXCEL_EPOCH + _td(days=int(n))).date().isoformat()
+    except (ValueError, TypeError):
+        pass
+    for fmt in ("%Y/%m/%d", "%Y.%m.%d"):
+        try:
+            return _dt.strptime(s, fmt).date().isoformat()
+        except (ValueError, TypeError):
+            pass
+    return s
+
+
+def normalize_dates(conn):
+    """Normalize date columns that may contain Excel serial numbers or other formats."""
+    date_cols = {
+        "projects": ["contract_date", "first_delivery_date", "last_delivery_date"],
+        "wbs": ["planned_date", "actual_date"],
+        "timeline": ["due_date"],
+        "opl": ["start_date", "due_date"],
+    }
+    for table, fields in date_cols.items():
+        for f in fields:
+            for row in conn.execute(f"SELECT rowid, {f} FROM {table} WHERE {f} != ''").fetchall():
+                nv = normalize_date_value(row[1])
+                if nv != row[1]:
+                    conn.execute(f"UPDATE {table} SET {f} = ? WHERE rowid = ?", (nv, row[0]))
 
 
 def sync_standards(conn):
