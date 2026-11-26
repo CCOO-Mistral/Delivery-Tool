@@ -313,8 +313,28 @@ def init_db():
     migrate(conn)
     sync_standards(conn)
     normalize_dates(conn)
+    sync_timeline_from_wbs(conn)
     conn.commit()
     conn.close()
+
+
+def sync_timeline_from_wbs(conn):
+    """Fill empty timeline due dates from matching WBS milestone dates (non-destructive:
+    only rows with no due_date set are updated; WBS milestone code suffix = milestone_no)."""
+    for w in conn.execute(
+            "SELECT project_id, code, planned_date, actual_date FROM wbs WHERE item_type = 'milestone'"
+    ).fetchall():
+        due = w["actual_date"] or w["planned_date"] or ""
+        if not due:
+            continue
+        try:
+            mno = int(str(w["code"]).split(".")[-1])
+        except (ValueError, IndexError):
+            continue
+        conn.execute(
+            "UPDATE timeline SET due_date = ? WHERE project_id = ? AND milestone_no = ?"
+            " AND (due_date IS NULL OR due_date = '')",
+            (due, w["project_id"], mno))
 
 
 _EXCEL_EPOCH = _dt(1899, 12, 30)

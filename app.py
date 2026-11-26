@@ -141,6 +141,36 @@ def due_date_for_week(contract_date, week_offset):
     return (base + timedelta(weeks=week_offset)).isoformat()
 
 
+def _wbs_mno(code):
+    """WBS milestone code suffix is the timeline milestone number (e.g. 5.5.14 -> 14)."""
+    try:
+        return int(str(code).split(".")[-1])
+    except (ValueError, IndexError):
+        return None
+
+
+def sync_timeline_from_wbs_row(conn, pid, wbs_row):
+    """WBS is the source of truth: a milestone's actual/planned date moves the timeline due date."""
+    if not wbs_row or wbs_row["item_type"] != "milestone":
+        return
+    mno = _wbs_mno(wbs_row["code"])
+    if mno is None:
+        return
+    due = wbs_row["actual_date"] or wbs_row["planned_date"] or ""
+    if due:
+        conn.execute("UPDATE timeline SET due_date = ? WHERE project_id = ? AND milestone_no = ?",
+                     (due, pid, mno))
+
+
+def sync_wbs_from_timeline_row(conn, pid, mno, due_date):
+    """Timeline due date edit -> matching WBS milestone planned_date (keeps both views in sync)."""
+    for r in conn.execute("SELECT id, code FROM wbs WHERE project_id = ? AND item_type = 'milestone'",
+                          (pid,)).fetchall():
+        if _wbs_mno(r["code"]) == mno:
+            conn.execute("UPDATE wbs SET planned_date = ? WHERE id = ?", (due_date or "", r["id"]))
+            return
+
+
 def days_between(start, due):
     a, b = parse_date(start), parse_date(due)
     if a and b:
@@ -689,6 +719,9 @@ def project_import(pid):
             conn.execute("INSERT INTO wbs(project_id, code, item_type, name, parent_code, doc_ref,"
                          " owner, planned_date, actual_date, status, pos) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                          (pid, code) + fields + (pos,))
+        if fields[5] or fields[6]:  # planned_date or actual_date set -> sync timeline
+            sync_timeline_from_wbs_row(conn, pid, conn.execute(
+                "SELECT * FROM wbs WHERE project_id=? AND code=?", (pid, code)).fetchone())
         n += 1
     stats["WBS"] = n
 
@@ -716,6 +749,7 @@ def project_import(pid):
         else:
             conn.execute("INSERT INTO timeline(project_id, milestone_no, name, week_offset, due_date, done)"
                          " VALUES (?,?,?,?,?,?)", (pid, mno, name, wk or 0, due, done))
+        sync_wbs_from_timeline_row(conn, pid, mno, due)
         n += 1
     stats["Timeline"] = n
 
@@ -1492,6 +1526,9 @@ def wbs_edit(pid, wid):
         if sets:
             conn.execute("UPDATE wbs SET " + ",".join(sets) + " WHERE id = ?", vals + [wid])
             audit(conn, pid, "wbs", wid, "update", json.dumps({**d, "code": row["code"], "name": row["name"]}))
+            if "planned_date" in d or "actual_date" in d:
+                sync_timeline_from_wbs_row(conn, pid, conn.execute(
+                    "SELECT * FROM wbs WHERE id = ?", (wid,)).fetchone())
     bump_rev(conn)
     conn.commit()
     conn.close()
@@ -1552,6 +1589,8 @@ def timeline_update(pid, mno):
     if sets:
         conn.execute("UPDATE timeline SET " + ",".join(sets) +
                      " WHERE project_id = ? AND milestone_no = ?", vals + [pid, mno])
+        if "due_date" in d:
+            sync_wbs_from_timeline_row(conn, pid, mno, d["due_date"])
         bump_rev(conn)
         audit(conn, pid, "timeline", mno, "update", json.dumps({**d, "milestone": mno}))
         conn.commit()
