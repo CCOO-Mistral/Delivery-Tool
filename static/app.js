@@ -634,12 +634,22 @@ async function renderTimeline(pid, c) {
   const shiftOf = mno => (mno > 6 ? 4 * midx : 0);
   const baseD = data.contract_date ? new Date(data.contract_date + "T00:00:00") : null;
   // ISO calendar week is the smallest component; 4-week buffer on each side of the project
-  const startW = -4;
-  const lastModuleShift = mno => (mno > 6 ? 4 * (modules - 1) : 0);
+  // Milestones are positioned by their due date (which comes from the WBS dates,
+  // synced server-side); only when no date exists do we fall back to week_offset + module shift.
+  const wkOf = m => {
+    const due = m.due_date || m.computed_due_date;
+    if (baseD && due) {
+      const w = Math.round((new Date(due + "T00:00:00") - baseD) / (7 * 864e5));
+      if (!isNaN(w)) return w;
+    }
+    return m.week_offset + shiftOf(m.milestone_no);
+  };
   const oplWeeks = (data.critical_opl || [])
     .map(o => baseD && o.due_date ? Math.round((new Date(o.due_date + "T00:00:00") - baseD) / (7 * 864e5)) : -1)
     .filter(w => w >= 0);
-  const lastW = Math.max(82, ...data.milestones.map(m => m.week_offset + lastModuleShift(m.milestone_no)), ...oplWeeks);
+  const allWks = [...data.milestones.map(wkOf), ...oplWeeks];
+  const startW = Math.min(-4, (allWks.length ? Math.min(...allWks) : 0) - 4);
+  const lastW = Math.max(82, ...data.milestones.map(m => wkOf(m) + (m.milestone_no > 6 ? 4 * (modules - 1) : 0)), ...oplWeeks);
   const endW = lastW + 4;
   const pw = ganttZoom;
   const X = w => 260 + (w - startW) * pw;
@@ -684,8 +694,8 @@ async function renderTimeline(pid, c) {
     WBS_STATUS_COLORS[wbsStatus[mnoToCode[String(m.milestone_no)]] || ""] || "var(--navy-2)";
   const subColors = ["#2ec4b6", "#f4a261", "#b388eb", "#ff8fab"];
   const rows = data.milestones.map((m, i) => {
-    const prev = i > 0 ? data.milestones[i - 1].week_offset + shiftOf(data.milestones[i - 1].milestone_no) : 0;
-    const wk = m.week_offset + shiftOf(m.milestone_no);
+    const prev = i > 0 ? wkOf(data.milestones[i - 1]) : 0;
+    const wk = wkOf(m);
     const due = m.due_date || m.computed_due_date;
     const color = msColor(m);
     const bar = `<div class="gantt-bar" style="left:${TX(prev)}px;width:${Math.max((wk - prev), 1) * pw}px;background:${color}" title="${esc(m.name)} — ${esc(due)}"></div>`;
@@ -693,7 +703,7 @@ async function renderTimeline(pid, c) {
     const subs = [];
     for (let mi = 1; mi < modules; mi++) {
       if (m.milestone_no > 6) {
-        subs.push(`<div class="gantt-subdiamond" style="left:${TX(m.week_offset + 4 * mi) - 5}px;background:${subColors[(mi - 1) % subColors.length]}" title="Module ${mi + 1} M${m.milestone_no}"></div>`);
+        subs.push(`<div class="gantt-subdiamond" style="left:${TX(wk + 4 * (mi - midx)) - 5}px;background:${subColors[(mi - 1) % subColors.length]}" title="Module ${mi + 1} M${m.milestone_no}"></div>`);
       }
     }
     return `<div class="gantt-row"><div class="gantt-label" title="${esc(m.name)}">M${m.milestone_no} ${esc(m.name)} <span class="muted small">${esc(due)}${m.done ? " ✓" : ""}</span></div>

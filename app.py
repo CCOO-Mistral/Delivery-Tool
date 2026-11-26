@@ -1544,10 +1544,18 @@ def timeline_get(pid):
     p = get_project_or_404(conn, pid)
     rows = conn.execute("SELECT * FROM timeline WHERE project_id = ? ORDER BY milestone_no",
                         (pid,)).fetchall()
+    wbs_dates = {}
+    for w in conn.execute(
+            "SELECT code, planned_date, actual_date FROM wbs WHERE project_id = ? AND item_type = 'milestone'",
+            (pid,)).fetchall():
+        m = _wbs_mno(w["code"])
+        if m is not None:
+            wbs_dates[m] = w["actual_date"] or w["planned_date"] or ""
     out = []
     for t in rows:
         computed = milestone_due_date(p["contract_date"], t["week_offset"], module_idx, t["milestone_no"])
-        base = t["due_date"] or milestone_due_date(p["contract_date"], t["week_offset"], 0, t["milestone_no"])
+        base = wbs_dates.get(t["milestone_no"]) or t["due_date"] or milestone_due_date(
+            p["contract_date"], t["week_offset"], 0, t["milestone_no"])
         effective = base
         shift = module_shift_weeks(t["milestone_no"], module_idx)
         if shift and base:

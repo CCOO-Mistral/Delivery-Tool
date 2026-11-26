@@ -319,8 +319,9 @@ def init_db():
 
 
 def sync_timeline_from_wbs(conn):
-    """Fill empty timeline due dates from matching WBS milestone dates (non-destructive:
-    only rows with no due_date set are updated; WBS milestone code suffix = milestone_no)."""
+    """Make WBS milestone dates authoritative for the timeline: every milestone with a
+    WBS planned/actual date gets that date as its timeline due_date (WBS milestone code
+    suffix = milestone_no, e.g. 5.5.14 -> 14)."""
     for w in conn.execute(
             "SELECT project_id, code, planned_date, actual_date FROM wbs WHERE item_type = 'milestone'"
     ).fetchall():
@@ -332,8 +333,7 @@ def sync_timeline_from_wbs(conn):
         except (ValueError, IndexError):
             continue
         conn.execute(
-            "UPDATE timeline SET due_date = ? WHERE project_id = ? AND milestone_no = ?"
-            " AND (due_date IS NULL OR due_date = '')",
+            "UPDATE timeline SET due_date = ? WHERE project_id = ? AND milestone_no = ?",
             (due, w["project_id"], mno))
 
 
