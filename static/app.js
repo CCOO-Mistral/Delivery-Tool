@@ -915,9 +915,14 @@ async function renderBudget(pid, c) {
     { key: "service_costs", label: "Service costs (€)", type: "number", step: "1000" },
     { key: "direct_material", label: "Direct material (€)", type: "number", step: "1000" },
   ], d.inputs);
-  document.getElementById("payments").innerHTML = `<table><thead><tr>
+  const payments = [...d.payments];
+  const cashout = [...d.cashout];
+  const deviations = [...d.deviations];
+  const paintPayments = () => {
+    const el = document.getElementById("payments");
+    el.innerHTML = `<table><thead><tr>
       <th>#</th><th>Label</th><th>% of sales</th><th>Week</th><th>Paid</th><th></th></tr></thead><tbody>
-      ${d.payments.map((p, i) => `<tr>
+      ${payments.map((p, i) => `<tr>
         <td>${i + 1}</td>
         <td><input name="plabel" value="${esc(p.label)}" data-i="${i}"></td>
         <td><input name="ppct" type="number" step="1" value="${p.pct}" data-i="${i}" style="width:70px"></td>
@@ -925,11 +930,20 @@ async function renderBudget(pid, c) {
         <td><input name="ppaid" type="checkbox" data-i="${i}" ${p.paid ? "checked" : ""}></td>
         <td><button class="btn small danger" data-del-p="${i}">✕</button></td></tr>`).join("")}
       </tbody></table>
-      <button class="btn small" id="add-payment" ${d.payments.length >= 5 ? "disabled" : ""}>+ milestone (max 5)</button>`;
-  document.getElementById("cashout").innerHTML = `<table><thead><tr>
+      <button class="btn small" id="add-payment" ${payments.length >= 5 ? "disabled" : ""}>+ milestone (max 5)</button>`;
+    el.querySelector("#add-payment").onclick = () => {
+      if (payments.length >= 5) return;
+      payments.push({ label: "", pct: 0, week: 0, paid: 0 });
+      paintPayments();
+    };
+    el.querySelectorAll("[data-del-p]").forEach(b => b.onclick = () => { payments.splice(Number(b.dataset.delP), 1); paintPayments(); });
+  };
+  const paintCashout = () => {
+    const el = document.getElementById("cashout");
+    el.innerHTML = `<table><thead><tr>
       <th>Week</th><th>Label</th><th>Mode</th><th>Cost (€)</th><th>% DM</th><th>% sales</th>
       <th>Planned (€)</th><th>Forecast (€)</th><th>Actual (€)</th><th></th></tr></thead><tbody>
-      ${d.cashout.map((o, i) => `<tr>
+      ${cashout.map((o, i) => `<tr>
         <td><input name="cweek" type="number" value="${o.week}" data-i="${i}" style="width:60px"></td>
         <td><input name="clabel" value="${esc(o.label)}" data-i="${i}"></td>
         <td><select name="cmode" data-i="${i}">${["fixed", "pct_dm", "pct_sales", "spread"].map(m => `<option value="${m}" ${o.mode === m ? "selected" : ""}>${m}</option>`).join("")}</select></td>
@@ -942,9 +956,17 @@ async function renderBudget(pid, c) {
         <td><button class="btn small danger" data-del-c="${i}">✕</button></td></tr>`).join("")}
       </tbody></table>
       <button class="btn small" id="add-cashout">+ cash-out line</button>`;
-  document.getElementById("deviations").innerHTML = `<table><thead><tr>
+    el.querySelector("#add-cashout").onclick = () => {
+      cashout.push({ week: 0, label: "", cost: 0, pct_of_dm: null, pct_of_sales: null, mode: "fixed", planned: 0, forecast: 0, actual: 0 });
+      paintCashout();
+    };
+    el.querySelectorAll("[data-del-c]").forEach(b => b.onclick = () => { cashout.splice(Number(b.dataset.delC), 1); paintCashout(); });
+  };
+  const paintDeviations = () => {
+    const el = document.getElementById("deviations");
+    el.innerHTML = `<table><thead><tr>
       <th>Description</th><th>Amount (€)</th><th>Status</th><th>Billable</th><th>Reference link</th><th></th></tr></thead><tbody>
-      ${d.deviations.map((v, i) => `<tr>
+      ${deviations.map((v, i) => `<tr>
         <td><input name="vdesc" value="${esc(v.description)}" data-i="${i}" style="width:100%"></td>
         <td><input name="vamount" type="number" step="100" value="${v.amount || ""}" data-i="${i}" style="width:90px"></td>
         <td><select name="vstatus" data-i="${i}">${["Request", "Approved", "Closed"].map(s => `<option ${v.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></td>
@@ -953,25 +975,13 @@ async function renderBudget(pid, c) {
         <td><button class="btn small danger" data-del-v="${i}">✕</button></td></tr>`).join("")}
       </tbody></table>
       <button class="btn small" id="add-deviation">+ deviation</button>`;
-  const payments = [...d.payments];
-  const cashout = [...d.cashout];
-  const deviations = [...d.deviations];
-  document.getElementById("add-payment").onclick = () => {
-    if (payments.length >= 5) return;
-    payments.push({ label: "", pct: 0, week: 0, paid: 0 });
-    renderBudget(pid, c);
+    el.querySelector("#add-deviation").onclick = () => {
+      deviations.push({ description: "", amount: 0, status: "Request", billable: "No", ref_link: "" });
+      paintDeviations();
+    };
+    el.querySelectorAll("[data-del-v]").forEach(b => b.onclick = () => { deviations.splice(Number(b.dataset.delV), 1); paintDeviations(); });
   };
-  document.getElementById("add-cashout").onclick = () => {
-    cashout.push({ week: 0, label: "", cost: 0, pct_of_dm: null, pct_of_sales: null, mode: "fixed", planned: 0, forecast: 0, actual: 0 });
-    renderBudget(pid, c);
-  };
-  document.getElementById("add-deviation").onclick = () => {
-    deviations.push({ description: "", amount: 0, status: "Request", billable: "No", ref_link: "" });
-    renderBudget(pid, c);
-  };
-  document.querySelectorAll("[data-del-p]").forEach(b => b.onclick = () => { payments.splice(Number(b.dataset.delP), 1); renderBudget(pid, c); });
-  document.querySelectorAll("[data-del-c]").forEach(b => b.onclick = () => { cashout.splice(Number(b.dataset.delC), 1); renderBudget(pid, c); });
-  document.querySelectorAll("[data-del-v]").forEach(b => b.onclick = () => { deviations.splice(Number(b.dataset.delV), 1); renderBudget(pid, c); });
+  paintPayments(); paintCashout(); paintDeviations();
   const val = (name, i, fallback) => {
     const el = document.querySelector(`[name=${name}][data-i="${i}"]`);
     if (!el) return fallback;
