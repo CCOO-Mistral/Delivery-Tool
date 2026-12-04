@@ -196,6 +196,15 @@ CREATE TABLE IF NOT EXISTS audit (
     changed_by TEXT DEFAULT '',
     changed_at TEXT DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS tool_todos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT DEFAULT 'Open',
+    added_by TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now')),
+    done_by TEXT DEFAULT '',
+    done_at TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS wiki_chapters (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,

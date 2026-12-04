@@ -241,6 +241,63 @@ def global_log():
     return jsonify(rows_to_dicts(rows))
 
 
+@app.route("/api/tool-todos")
+def tool_todos_list():
+    conn = db.get_db()
+    rows = rows_to_dicts(conn.execute(
+        "SELECT * FROM tool_todos ORDER BY CASE status WHEN 'Open' THEN 0 ELSE 1 END, id DESC").fetchall())
+    conn.close()
+    return jsonify(rows)
+
+
+@app.route("/api/tool-todos", methods=["POST"])
+def tool_todo_add():
+    d = body()
+    desc = sanitize(str(d.get("description", "")).strip())
+    conn = db.get_db()
+    if not desc:
+        conn.close()
+        return jsonify({"error": "Description is required"}), 400
+    cur = conn.execute("INSERT INTO tool_todos(description, status, added_by) VALUES (?, 'Open', ?)",
+                       (desc, user()))
+    tid = cur.lastrowid
+    bump_rev(conn)
+    audit(conn, None, "tool_todo", tid, "create", json.dumps({"description": desc}))
+    conn.commit()
+    conn.close()
+    return jsonify({"id": tid}), 201
+
+
+@app.route("/api/tool-todos/<int:tid>", methods=["PUT", "DELETE"])
+def tool_todo_edit(tid):
+    conn = db.get_db()
+    row = conn.execute("SELECT * FROM tool_todos WHERE id = ?", (tid,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "Not found"}), 404
+    if request.method == "DELETE":
+        conn.execute("DELETE FROM tool_todos WHERE id = ?", (tid,))
+        bump_rev(conn)
+        audit(conn, None, "tool_todo", tid, "delete", row["description"])
+    else:
+        d = body()
+        status = d.get("status", row["status"])
+        if status not in ("Open", "Done", "Dismissed"):
+            status = row["status"]
+        marking_done = status == "Done" and row["status"] != "Done"
+        done_by = user() if marking_done else row["done_by"]
+        done_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S") if marking_done else row["done_at"]
+        desc = sanitize(str(d.get("description", row["description"])).strip()) or row["description"]
+        conn.execute("UPDATE tool_todos SET description=?, status=?, done_by=?, done_at=? WHERE id=?",
+                     (desc, status, done_by, done_at, tid))
+        bump_rev(conn)
+        audit(conn, None, "tool_todo", tid, "update",
+              json.dumps({"status": status, "description": desc}))
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True})
+
+
 @app.route("/api/wiki")
 def wiki():
     conn = db.get_db()

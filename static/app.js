@@ -207,6 +207,7 @@ async function render() {
   try {
     if (parts.length === 0 || parts[0] === "portfolio") await viewPortfolio();
     else if (parts[0] === "library") await viewLibrary();
+    else if (parts[0] === "todo") await viewToolTodo();
     else if (parts[0] === "project" && parts[1]) await viewProject(Number(parts[1]), parts[2] || "dashboard", project);
     else main.innerHTML = "<h1>Not found</h1>";
   } catch (e) {
@@ -217,7 +218,8 @@ async function render() {
 function renderSidebar(parts, project) {
   let html = `<div class="nav-title">Tool</div>
     <a href="#/" class="${!parts[0] || parts[0] === "portfolio" ? "active" : ""}">Portfolio</a>
-    <a href="#/library" class="${parts[0] === "library" ? "active" : ""}">Library</a>`;
+    <a href="#/library" class="${parts[0] === "library" ? "active" : ""}">Library</a>
+    <a href="#/todo" class="${parts[0] === "todo" ? "active" : ""}">🛠 Tool ToDo</a>`;
   if (parts[0] === "project" && parts[1]) {
     const pid = parts[1];
     const tab = parts[2] || "dashboard";
@@ -1185,6 +1187,53 @@ async function renderLog(pid, c) {
     </tbody></table></div>`;
   const filter = c.querySelector("#log-filter");
   filter.oninput = () => { state.filters.log = filter.value; renderLog(pid, c); };
+}
+
+async function viewToolTodo() {
+  const todos = await api("/tool-todos");
+  const badge = s => `<span class="badge ${s === "Done" ? "done" : s === "Dismissed" ? "low" : "missing"}">${esc(s)}</span>`;
+  main.innerHTML = `<h1>🛠 Tool ToDo</h1>
+    <p class="muted small">Suggestions to improve this delivery tool. Open items first; mark Done / Dismiss when handled. Everyone's suggestions are visible to all users.</p>
+    <div class="toolbar">
+      <input id="todo-desc" placeholder="Suggestion / improvement…" style="flex:1">
+      <button class="btn accent" id="todo-add">+ Add suggestion</button>
+    </div>
+    <div class="card"><table>
+      <thead><tr><th>Status</th><th>Suggestion</th><th>Added by</th><th>Added</th><th>Done by</th><th></th></tr></thead>
+      <tbody>${todos.map(t => `<tr data-id="${t.id}" class="${t.status === "Done" ? "done-row" : ""}">
+        <td>${badge(t.status)}</td>
+        <td>${esc(t.description)}</td>
+        <td class="small">${esc(t.added_by)}</td>
+        <td class="small">${esc(t.created_at)}</td>
+        <td class="small">${esc(t.done_by || "")}</td>
+        <td class="small">
+          <button class="btn small" data-set="Open" title="Re-open">Open</button>
+          <button class="btn small" data-set="Done" title="Mark done">✓ Done</button>
+          <button class="btn small" data-set="Dismissed" title="Dismiss">Dismiss</button>
+          <button class="btn small danger" data-del title="Delete">✕</button>
+        </td></tr>`).join("") || '<tr><td colspan="6" class="muted">No suggestions yet — add the first one above!</td></tr>'}
+      </tbody></table></div>`;
+  const desc = main.querySelector("#todo-desc");
+  const add = async () => {
+    const v = desc.value.trim();
+    if (!v) return;
+    await api("/tool-todos", { method: "POST", body: { description: v } });
+    await viewToolTodo();
+  };
+  main.querySelector("#todo-add").onclick = add;
+  desc.onkeydown = e => { if (e.key === "Enter") add(); };
+  main.querySelectorAll("tr[data-id]").forEach(tr => {
+    const id = tr.dataset.id;
+    tr.querySelectorAll("[data-set]").forEach(b => b.onclick = async () => {
+      await api(`/tool-todos/${id}`, { method: "PUT", body: { status: b.dataset.set } });
+      await viewToolTodo();
+    });
+    tr.querySelector("[data-del]").onclick = async () => {
+      if (!confirm("Delete this suggestion?")) return;
+      await api(`/tool-todos/${id}`, { method: "DELETE" });
+      await viewToolTodo();
+    };
+  });
 }
 
 async function viewLibrary() {
